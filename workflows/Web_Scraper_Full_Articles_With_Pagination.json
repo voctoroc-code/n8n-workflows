@@ -1,0 +1,350 @@
+{
+  "name": "Web Scraper - Full Articles With Pagination",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "9c439490-646a-42fa-a4dc-77767471d4de",
+      "name": "START",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-2560, 176]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Configuration\nconst baseUrl = 'https://contentdesign.london/blog/category/content-strategy';\nconst maxPages = 20; // safety limit\n\nreturn [{\n  json: {\n    currentPage: 1,\n    baseUrl: baseUrl,\n    maxPages: maxPages,\n    allArticles: [],\n    pageUrl: baseUrl\n  }\n}];"
+      },
+      "id": "a0000001-0000-0000-0000-000000000001",
+      "name": "1. Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-2360, 176]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.pageUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": false
+            }
+          }
+        }
+      },
+      "id": "a0000002-0000-0000-0000-000000000002",
+      "name": "2. Fetch Listing Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [-2140, 176]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.item.json;\nconst body = response.data || response.body || JSON.stringify(response);\nconst config = $('1. Config').first().json;\nconst currentPage = config.currentPage || 1;\nconst baseUrl = config.baseUrl;\nconst maxPages = config.maxPages;\nconst previousArticles = config.allArticles || [];\n\n// Extract article links from listing page\nconst linkRegex = /<a\\s+[^>]*href=[\"']([^\"']*\\/blog\\/[^\"']+)[\"'][^>]*>/gi;\nconst titleRegex = /<h2[^>]*>\\s*<a\\s+[^>]*href=[\"']([^\"']*\\/blog\\/[^\"']+)[\"'][^>]*>([^<]+)<\\/a>/gi;\n\nconst articles = [];\nconst seen = new Set();\n\n// Extract titles with their URLs from h2 > a pattern\nlet match;\nwhile ((match = titleRegex.exec(body)) !== null) {\n  let href = match[1];\n  const title = match[2].trim();\n  \n  // Skip category/tag/author pages\n  if (href.includes('/category/') || href.includes('/tag/') || href.includes('/author/')) continue;\n  \n  // Normalize URL\n  if (!href.startsWith('http')) {\n    href = 'https://contentdesign.london' + (href.startsWith('/') ? '' : '/') + href;\n  }\n  \n  if (seen.has(href)) continue;\n  seen.add(href);\n  \n  articles.push({\n    articleUrl: href,\n    articleTitle: title\n  });\n}\n\n// If h2>a didn't work, fallback to all blog links\nif (articles.length === 0) {\n  while ((match = linkRegex.exec(body)) !== null) {\n    let href = match[1];\n    if (href.includes('/category/') || href.includes('/tag/') || href.includes('/author/')) continue;\n    if (!href.startsWith('http')) {\n      href = 'https://contentdesign.london' + (href.startsWith('/') ? '' : '/') + href;\n    }\n    if (seen.has(href)) continue;\n    seen.add(href);\n    const slug = href.split('/').filter(s => s).pop();\n    articles.push({\n      articleUrl: href,\n      articleTitle: slug ? slug.replace(/-/g, ' ') : 'Article'\n    });\n  }\n}\n\n// Detect next page link\nlet nextPageUrl = null;\nconst nextPageRegex = /href=[\"']([^\"']*\\?page=(\\d+))[\"']/gi;\nlet nextMatch;\nlet highestPage = 0;\nwhile ((nextMatch = nextPageRegex.exec(body)) !== null) {\n  const pageNum = parseInt(nextMatch[2]);\n  if (pageNum > currentPage && pageNum > highestPage) {\n    highestPage = pageNum;\n    nextPageUrl = nextMatch[1];\n    if (!nextPageUrl.startsWith('http')) {\n      nextPageUrl = 'https://contentdesign.london' + (nextPageUrl.startsWith('/') ? '' : '/') + nextPageUrl;\n    }\n  }\n}\n\nconst hasNextPage = nextPageUrl !== null && currentPage < maxPages;\n\nconsole.log(`Page ${currentPage}: Found ${articles.length} articles. Next page: ${hasNextPage ? nextPageUrl : 'none'}`);\n\nreturn articles.map((a, i) => ({\n  json: {\n    ...a,\n    articleIndex: previousArticles.length + i + 1,\n    currentPage: currentPage,\n    hasNextPage: hasNextPage,\n    nextPageUrl: nextPageUrl || '',\n    baseUrl: baseUrl,\n    maxPages: maxPages\n  }\n}));"
+      },
+      "id": "a0000003-0000-0000-0000-000000000003",
+      "name": "3. Extract Article Links",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1920, 176]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "a0000004-0000-0000-0000-000000000004",
+      "name": "4. Split Articles",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [-1700, 176]
+    },
+    {
+      "parameters": {
+        "jsCode": "await new Promise(r => setTimeout(r, 2000));\nreturn $input.all();"
+      },
+      "id": "a0000005-0000-0000-0000-000000000005",
+      "name": "5. Delay",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1500, 80]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.articleUrl }}",
+        "options": {}
+      },
+      "id": "a0000006-0000-0000-0000-000000000006",
+      "name": "6. Fetch Article",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [-1300, 80]
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "h1",
+              "returnValue": "text"
+            },
+            {
+              "key": "content",
+              "cssSelector": "article, .post-content, .entry-content, .blog-content, .content, main",
+              "returnValue": "text"
+            },
+            {
+              "key": "contentHtml",
+              "cssSelector": "article, .post-content, .entry-content, .blog-content, .content, main",
+              "returnValue": "html"
+            },
+            {
+              "key": "author",
+              "cssSelector": ".author, [rel='author'], .byline, .post-author",
+              "returnValue": "text"
+            },
+            {
+              "key": "date",
+              "cssSelector": "time, .date, .published, .post-date",
+              "returnValue": "text"
+            },
+            {
+              "key": "ads",
+              "cssSelector": ".ad, .ads, .advertisement, .advert, [class*='ad-'], [class*='sponsor'], [id*='ad-'], .banner, [class*='promo'], aside a[href], .sidebar a[href]",
+              "returnValue": "html",
+              "returnArray": true
+            },
+            {
+              "key": "internalLinks",
+              "cssSelector": "article a[href], .post-content a[href], .entry-content a[href], .content a[href], main a[href]",
+              "returnValue": "attribute",
+              "attribute": "href",
+              "returnArray": true
+            },
+            {
+              "key": "images",
+              "cssSelector": "article img, .post-content img, .entry-content img, .content img, main img",
+              "returnValue": "attribute",
+              "attribute": "src",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a0000007-0000-0000-0000-000000000007",
+      "name": "7. Extract Full Content",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1,
+      "position": [-1100, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "const extracted = $input.item.json;\nconst meta = $('4. Split Articles').item.json;\n\nconst title = extracted.title || meta.articleTitle;\nconst content = extracted.content || '';\nconst contentHtml = extracted.contentHtml || '';\nconst words = content.split(/\\s+/).filter(w => w).length;\n\n// Process ads - filter out empty entries\nlet ads = extracted.ads || [];\nif (typeof ads === 'string') ads = ads ? [ads] : [];\nads = ads.filter(a => a && a.trim());\n\n// Process internal links\nlet links = extracted.internalLinks || [];\nif (typeof links === 'string') links = links ? [links] : [];\nlinks = [...new Set(links.filter(l => l && l.trim()))];\n\n// Process images\nlet images = extracted.images || [];\nif (typeof images === 'string') images = images ? [images] : [];\nimages = [...new Set(images.filter(i => i && i.trim()).map(i => {\n  if (!i.startsWith('http')) return 'https://contentdesign.london' + (i.startsWith('/') ? '' : '/') + i;\n  return i;\n}))];\n\nconsole.log(`[${meta.articleIndex}] ${title} - ${words} words, ${ads.length} ads, ${links.length} links, ${images.length} images`);\n\nreturn {\n  json: {\n    url: meta.articleUrl,\n    title: title,\n    author: extracted.author || 'Unknown',\n    date: extracted.date || '',\n    content: content,\n    contentHtml: contentHtml,\n    wordCount: words,\n    ads: ads,\n    adsCount: ads.length,\n    internalLinks: links,\n    images: images,\n    articleNum: meta.articleIndex,\n    page: meta.currentPage,\n    hasNextPage: meta.hasNextPage,\n    nextPageUrl: meta.nextPageUrl,\n    baseUrl: meta.baseUrl,\n    maxPages: meta.maxPages\n  }\n};"
+      },
+      "id": "a0000008-0000-0000-0000-000000000008",
+      "name": "8. Format Article",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-900, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "// This node runs after all articles on the current page are processed\nconst allItems = $input.all();\nconst lastItem = allItems[allItems.length - 1].json;\n\nconsole.log(`Page ${lastItem.page} complete. ${allItems.length} articles processed.`);\nconsole.log(`Has next page: ${lastItem.hasNextPage}`);\n\nif (lastItem.hasNextPage && lastItem.nextPageUrl) {\n  console.log(`Next page URL: ${lastItem.nextPageUrl}`);\n}\n\n// Pass all articles plus pagination info\nreturn allItems.map(item => ({\n  json: {\n    ...item.json,\n    _paginationCheck: true\n  }\n}));"
+      },
+      "id": "a0000009-0000-0000-0000-000000000009",
+      "name": "9. Page Complete",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-660, 176]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.hasNextPage }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "a0000010-0000-0000-0000-000000000010",
+      "name": "10. Has Next Page?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [-440, 176]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst lastItem = items[items.length - 1].json;\n\nconst nextPageUrl = lastItem.nextPageUrl;\nconst currentPage = lastItem.page;\nconst baseUrl = lastItem.baseUrl;\nconst maxPages = lastItem.maxPages;\n\nconsole.log(`Navigating to page ${currentPage + 1}: ${nextPageUrl}`);\n\n// Wait before fetching next page\nawait new Promise(r => setTimeout(r, 3000));\n\nreturn [{\n  json: {\n    currentPage: currentPage + 1,\n    baseUrl: baseUrl,\n    maxPages: maxPages,\n    allArticles: items.map(i => i.json),\n    pageUrl: nextPageUrl\n  }\n}];"
+      },
+      "id": "a0000011-0000-0000-0000-000000000011",
+      "name": "11. Prepare Next Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-200, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all();\n\nconsole.log('='.repeat(60));\nconsole.log('SCRAPING COMPLETE');\nconsole.log('Total articles collected:', allItems.length);\nconsole.log('='.repeat(60));\n\nallItems.forEach((item, i) => {\n  const a = item.json;\n  console.log(`${i+1}. [Page ${a.page}] ${a.title} (${a.wordCount} words, ${a.adsCount} ads)`);\n});\n\n// Clean output - remove internal pagination fields\nreturn allItems.map(item => {\n  const { hasNextPage, nextPageUrl, baseUrl, maxPages, _paginationCheck, ...cleanData } = item.json;\n  return { json: cleanData };\n});"
+      },
+      "id": "a0000012-0000-0000-0000-000000000012",
+      "name": "12. Final Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-200, 280]
+    }
+  ],
+  "connections": {
+    "START": {
+      "main": [
+        [
+          {
+            "node": "1. Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Config": {
+      "main": [
+        [
+          {
+            "node": "2. Fetch Listing Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Fetch Listing Page": {
+      "main": [
+        [
+          {
+            "node": "3. Extract Article Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Extract Article Links": {
+      "main": [
+        [
+          {
+            "node": "4. Split Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Split Articles": {
+      "main": [
+        [
+          {
+            "node": "5. Delay",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "9. Page Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. Delay": {
+      "main": [
+        [
+          {
+            "node": "6. Fetch Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6. Fetch Article": {
+      "main": [
+        [
+          {
+            "node": "7. Extract Full Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7. Extract Full Content": {
+      "main": [
+        [
+          {
+            "node": "8. Format Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8. Format Article": {
+      "main": [
+        [
+          {
+            "node": "4. Split Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9. Page Complete": {
+      "main": [
+        [
+          {
+            "node": "10. Has Next Page?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10. Has Next Page?": {
+      "main": [
+        [
+          {
+            "node": "11. Prepare Next Page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "12. Final Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11. Prepare Next Page": {
+      "main": [
+        [
+          {
+            "node": "2. Fetch Listing Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "ba6cc27e0398ad01cee5c5c348871c47ea76fc1d86377870108636d4d13d712b"
+  }
+}
