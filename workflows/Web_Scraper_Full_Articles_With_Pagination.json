@@ -58,7 +58,7 @@
     },
     {
       "parameters": {
-        "jsCode": "await new Promise(r => setTimeout(r, 2000));\nreturn $input.all();"
+        "jsCode": "const items = $input.all();\nawait new Promise(r => setTimeout(r, 2000));\nreturn items.map(item => ({ json: { ...item.json } }));"
       },
       "id": "a0000005-0000-0000-0000-000000000005",
       "name": "5. Delay",
@@ -68,7 +68,7 @@
     },
     {
       "parameters": {
-        "url": "={{ $json.articleUrl }}",
+        "url": "={{ $('4. Split Articles').item.json.articleUrl }}",
         "options": {}
       },
       "id": "a0000006-0000-0000-0000-000000000006",
